@@ -14,11 +14,6 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
-	"syscall"
-	"time"
-
-	"github.com/spf13/cobra"
-
 	"speedplane/api"
 	"speedplane/config"
 	"speedplane/model"
@@ -26,6 +21,10 @@ import (
 	"speedplane/speedtest"
 	"speedplane/storage"
 	"speedplane/theme"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
 )
 
 //go:embed templates
@@ -40,7 +39,7 @@ var (
 	listen     string
 	listenPort int
 	public     bool
-	appVersion = "1.1.35"
+	appVersion = "1.1.43"
 )
 
 var rootCmd = &cobra.Command{
@@ -131,7 +130,12 @@ func run(cmd *cobra.Command, args []string) {
 		cfg.LastRun = make(map[string]time.Time)
 	}
 
-	runner := speedtest.NewRunner()
+	runner := speedtest.NewRunner(func() speedtest.Options {
+		return speedtest.Options{
+			ServerCity:    cfg.ServerCity,
+			ServerCountry: cfg.ServerCountry,
+		}
+	})
 
 	runAndSave := func(ctx context.Context) (*model.SpeedtestResult, error) {
 		res, err := runner.Run(ctx)
@@ -185,18 +189,22 @@ func run(cmd *cobra.Command, args []string) {
 		return runner.RunWithProgress(ctx, progress)
 	}
 
-	// Getter function for SaveManualRuns preference
-	getSaveManualRuns := func() bool {
-		return cfg.SaveManualRuns
+	getPreferences := func() api.Preferences {
+		return api.Preferences{
+			SaveManualRuns: cfg.SaveManualRuns,
+			ServerCity:     cfg.ServerCity,
+			ServerCountry:  cfg.ServerCountry,
+		}
 	}
 
-	// Setter function for SaveManualRuns preference
-	setSaveManualRuns := func(value bool) error {
-		cfg.SaveManualRuns = value
+	setPreferences := func(prefs api.Preferences) error {
+		cfg.SaveManualRuns = prefs.SaveManualRuns
+		cfg.ServerCity = prefs.ServerCity
+		cfg.ServerCountry = prefs.ServerCountry
 		return config.Save(cfg)
 	}
 
-	apiServer := api.NewServer(store, runWithoutSave, runWithProgressWithoutSave, sched, saveConfig, getSaveManualRuns, setSaveManualRuns)
+	apiServer := api.NewServer(store, runWithoutSave, runWithProgressWithoutSave, sched, saveConfig, getPreferences, setPreferences)
 
 	// Broadcast when scheduled speedtests complete
 	sched.SetOnComplete(func(result *model.SpeedtestResult) {
